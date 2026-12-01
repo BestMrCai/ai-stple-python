@@ -1,0 +1,56 @@
+services:
+  ai-styple:
+    build:
+      context: .
+      args:
+        HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+        DEBIAN_MIRROR: ${BUILD_DEBIAN_MIRROR:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+        PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
+    image: ai-styple:local
+    container_name: ai-styple
+    ports:
+      - "${HOST_PORT:-8000}:8000"
+    environment:
+      APP_MODE: ${APP_MODE:-auto}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-12}
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  # 真实 MediaPipe 版：docker compose --profile full up -d
+  # 镜像体积约 2.1GB，首次构建需拉 deb/whl，较慢。
+  ai-styple-full:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: Dockerfile.full
+      args:
+        HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+        DEBIAN_MIRROR: ${BUILD_DEBIAN_MIRROR:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+        PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
+    image: ai-styple:full
+    container_name: ai-styple-full
+    ports:
+      - "${FULL_PORT:-8001}:8000"
+    environment:
+      APP_MODE: full
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-12}
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3

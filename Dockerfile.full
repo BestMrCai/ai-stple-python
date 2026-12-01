@@ -1,0 +1,57 @@
+# 带真实人脸关键点（MediaPipe FaceMesh）的镜像
+#
+# 为什么不能 FROM ai-styple:local 再叠加：
+#   mediapipe 0.10.x 硬性要求 numpy<2，而基础镜像锁的是 numpy 2.x，
+#   叠加装会把 numpy 降级、破坏已装好的二进制 ABI。这里从同一基础镜像
+#   重新安装整套依赖，保证 numpy 只有一个版本。
+FROM python:3.11-slim
+
+ARG HTTP_PROXY=""
+ARG HTTPS_PROXY=""
+ARG PIP_INDEX_URL=""
+ARG PIP_TRUSTED_HOST=""
+ARG DEBIAN_MIRROR=""
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DATA_DIR=/app/data \
+    APP_MODE=full
+
+# 中文字体（PDF）+ MediaPipe 运行所需的 OpenGL/GLib
+RUN set -eux; \
+    if [ -n "$DEBIAN_MIRROR" ]; then \
+      sed -i "s|http://deb.debian.org|$DEBIAN_MIRROR|g; s|https://deb.debian.org|$DEBIAN_MIRROR|g" \
+        /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true; \
+    fi; \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        fonts-noto-cjk libgl1 libglib2.0-0 libgomp1; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt requirements-full.txt ./
+RUN set -eux; \
+    if [ -n "$PIP_INDEX_URL" ]; then \
+      pip install --no-cache-dir -i "$PIP_INDEX_URL" \
+        ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} -r requirements-full.txt; \
+    else \
+      pip install --no-cache-dir -r requirements-full.txt; \
+    fi
+
+COPY app ./app
+COPY scripts ./scripts
+COPY data/styles ./data/styles
+
+RUN mkdir -p /app/data/uploads /app/data/reports \
+ && useradd -m -u 10001 appuser \
+ && chown -R appuser:appuser /app
+USER appuser
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status==200 else 1)"
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

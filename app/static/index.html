@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>魔镜 AI 造型</title>
+<style>
+  :root{--ink:#23262b;--muted:#7b828c;--line:#e6e3dc;--paper:#faf8f4;--deep:#2f3338;--accent:#e8764a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:48px 20px 80px}
+  h1{font-size:26px;margin:0 0 6px;font-weight:600}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:28px}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:4px;padding:22px}
+  .drop{border:1.5px dashed #d8d3c8;border-radius:4px;padding:38px 20px;text-align:center;cursor:pointer;
+        transition:.15s;background:#fcfbf8}
+  .drop.hot{border-color:var(--accent);background:#fdf5f1}
+  .drop b{display:block;font-size:14px;margin-bottom:6px}
+  .drop span{color:var(--muted);font-size:12px}
+  input[type=file]{display:none}
+  button{margin-top:16px;width:100%;padding:12px;border:0;border-radius:3px;background:var(--deep);
+         color:#f4f1ea;font-size:14px;cursor:pointer;letter-spacing:.04em}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .hint{margin-top:14px;font-size:11.5px;color:var(--muted);line-height:1.7}
+  .tag{display:inline-block;font-size:10.5px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);
+       color:var(--muted);margin-right:6px}
+  .bar{height:3px;background:#eee;border-radius:2px;overflow:hidden;margin-top:16px;display:none}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:.2s}
+  #msg{margin-top:14px;font-size:12px;color:var(--muted);min-height:18px}
+  .err{color:#a4442f}
+  img.prev{max-width:100%;border-radius:3px;margin-top:16px;display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>魔镜 AI 造型</h1>
+  <div class="sub">上传一张正脸照片，生成脸型与色彩分析报告</div>
+
+  <div class="panel">
+    <div class="drop" id="drop">
+      <b>点击选择照片，或拖入</b>
+      <span>JPG / PNG / WebP，不超过 __MAXMB__ MB</span>
+    </div>
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/bmp">
+    <img class="prev" id="prev" alt="">
+    <button id="go" disabled>开始分析</button>
+    <div class="bar" id="bar"><i></i></div>
+    <div id="msg"></div>
+    <div class="hint">
+      <span class="tag">检测模式 __MODE__</span>
+      <br>正脸、光线均匀、人脸占画面三分之一以上，结果最稳定。
+      报告基于单张照片的可见特征，不是医学诊断。
+    </div>
+  </div>
+</div>
+
+<script>
+const drop=document.getElementById('drop'),file=document.getElementById('file'),
+      go=document.getElementById('go'),msg=document.getElementById('msg'),
+      prev=document.getElementById('prev'),bar=document.getElementById('bar'),
+      barIn=bar.querySelector('i');
+let picked=null;
+
+drop.addEventListener('click',()=>file.click());
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('hot')});
+drop.addEventListener('dragleave',()=>drop.classList.remove('hot'));
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('hot');
+  if(e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);});
+file.addEventListener('change',()=>{if(file.files[0]) setFile(file.files[0])});
+
+function setFile(f){
+  if(!f.type.startsWith('image/')){msg.textContent='请选择图片文件';msg.className='err';return}
+  picked=f;go.disabled=false;msg.textContent='已选择：'+f.name;msg.className='';
+  prev.src=URL.createObjectURL(f);prev.style.display='block';
+}
+
+go.addEventListener('click',async()=>{
+  if(!picked)return;
+  go.disabled=true;msg.className='';msg.textContent='正在分析…';
+  bar.style.display='block';barIn.style.width='30%';
+  const fd=new FormData();fd.append('file',picked);
+  try{
+    barIn.style.width='65%';
+    const res=await fetch('/analyze',{method:'POST',body:fd});
+    barIn.style.width='100%';
+    if(!res.ok){
+      const t=await res.text();throw new Error(t||('HTTP '+res.status));
+    }
+    const html=await res.text();
+    document.open();document.write(html);document.close();
+  }catch(err){
+    msg.textContent='分析失败：'+err.message;msg.className='err';
+    bar.style.display='none';go.disabled=false;
+  }
+});
+</script>
+</body>
+</html>

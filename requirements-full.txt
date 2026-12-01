@@ -1,0 +1,8 @@
+-r requirements.txt
+mediapipe==0.10.20
+opencv-contrib-python-headless
+matplotlib
+absl-py
+attrs
+flatbuffers
+protobuf>=4.25.3,<5

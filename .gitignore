@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.verify-libs/
+.docker-config/
+data/uploads/*
+data/reports/*
+data/out_*
+data/sample_*
+!data/uploads/.gitkeep
+!data/reports/.gitkeep

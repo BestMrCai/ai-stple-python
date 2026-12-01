@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>魔镜 AI 造型 · 脸型分析报告</title>
+<style>
+  :root{
+    --ink:#23262b; --muted:#7b828c; --line:#e6e3dc; --paper:#faf8f4;
+    --accent:#e8764a; --deep:#2f3338; --card:#ffffff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+       font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+       font-size:13px;line-height:1.7;}
+  .page{width:210mm;min-height:297mm;margin:0 auto;padding:18mm 16mm;background:var(--paper);
+        page-break-after:always;position:relative;}
+  .page:last-child{page-break-after:auto}
+
+  header.cover{background:var(--deep);color:#f4f1ea;border-radius:4px;padding:26px 24px;margin-bottom:22px}
+  header.cover .kicker{font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:#b9b3a8}
+  header.cover h1{font-size:26px;margin:8px 0 6px;font-weight:600;letter-spacing:.02em}
+  header.cover .sub{color:#c9c3b8;font-size:12px}
+  header.cover .meta{margin-top:18px;display:flex;gap:26px;font-size:11px;color:#a9a49a;flex-wrap:wrap}
+  header.cover .meta b{display:block;font-size:15px;color:#f4f1ea;font-weight:500}
+
+  h2{font-size:15px;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line);font-weight:600}
+  h2 .no{color:var(--accent);font-size:11px;letter-spacing:.1em;margin-right:8px}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grid.three{grid-template-columns:repeat(3,1fr)}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:3px;padding:12px 13px}
+  .card .t{font-size:11px;color:var(--muted);letter-spacing:.04em}
+  .card .v{font-size:19px;font-weight:600;margin:2px 0 4px}
+  .card .d{font-size:11px;color:var(--muted)}
+  .card .badge{display:inline-block;margin-top:6px;font-size:10px;padding:1px 7px;border-radius:10px;
+               border:1px solid var(--line);color:var(--muted)}
+  .badge.c-high{color:#2f7a4f;border-color:#c9e3d5;background:#eef7f2}
+  .badge.c-mid{color:#8a6a1f;border-color:#e8dcbe;background:#fbf5e6}
+  .badge.c-low{color:#8c5a45;border-color:#e6d2c8;background:#fbf0eb}
+
+  table{width:100%;border-collapse:collapse;font-size:11.5px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500;font-size:10.5px;letter-spacing:.05em}
+  td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  .group-title{font-size:11px;letter-spacing:.1em;color:var(--muted);margin:16px 0 6px;text-transform:uppercase}
+  .swatches{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .swatch{width:74px}
+  .swatch .chip{height:44px;border-radius:3px;border:1px solid rgba(0,0,0,.06)}
+  .swatch .nm{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.3}
+
+  .warn{background:#fdf4ef;border:1px solid #f0d8cc;color:#8c5a45;border-radius:3px;
+        padding:10px 12px;font-size:11.5px;margin-bottom:14px}
+  .notes{color:var(--muted);font-size:10.5px;border-top:1px solid var(--line);padding-top:10px;margin-top:18px}
+  .notes li{margin:2px 0}
+
+  .kv{display:flex;gap:10px;font-size:11.5px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .kv .k{color:var(--muted);width:52mm;flex:none}
+  .footer{position:absolute;bottom:10mm;left:16mm;right:16mm;display:flex;justify-content:space-between;
+          font-size:9.5px;color:#a9a49a;border-top:1px solid var(--line);padding-top:6px}
+
+  @media print{
+    body{background:#fff}
+    .page{margin:0;padding:14mm 14mm;min-height:auto}
+  }
+</style>
+</head>
+<body>
+
+{# ---------------- 封面 ---------------- #}
+<div class="page">
+  <header class="cover">
+    <div class="kicker">Facial Study</div>
+    <h1>魔镜 AI 造型 · 脸型分析报告</h1>
+    <div class="sub">结构之美 · 源于真实的你</div>
+    <div class="meta">
+      <div><b>{{ r.image.width }}×{{ r.image.height }}</b>照片尺寸</div>
+      <div><b>{{ r.metrics|length }}</b>项测量</div>
+      <div><b>{{ r.quality.summary }}</b>照片状态</div>
+    </div>
+  </header>
+
+  {% if not r.quality.usable %}
+  <div class="warn">
+    照片可用性：{{ r.quality.summary }}　
+    清晰度 {{ r.quality.sharpness }} · 亮度 {{ r.quality.brightness }} · 人脸占比 {{ "%.1f"|format(r.quality.face_ratio*100) }}%
+    {% if r.quality.issues %}　（{{ r.quality.issues|join('、') }}）{% endif %}
+    <br>以下结论的可信度已相应下调，建议在光线均匀、正脸、人脸占画面三分之一以上时重拍。
+  </div>
+  {% endif %}
+
+  <h2><span class="no">01</span>五官印象</h2>
+  <div class="grid">
+    {% for key, label in [('face_shape','脸型'),('eye','眼睛'),('brow','眉毛'),('nose','鼻子'),('lip','嘴唇'),('chin','下巴')] %}
+    {% set item = r.findings[key] %}
+    <div class="card">
+      <div class="t">{{ label }}</div>
+      <div class="v">{{ item.value }}</div>
+      <div class="d">{{ item.reason }}</div>
+      <span class="badge c-{{ 'high' if item.conf=='高' else ('mid' if item.conf=='中' else 'low') }}">可信度 {{ item.conf }}</span>
+    </div>
+    {% endfor %}
+  </div>
+
+  <h2><span class="no">02</span>照片质量</h2>
+  <div class="grid three">
+    <div class="card"><div class="t">清晰度</div><div class="v">{{ r.quality.sharpness }}</div><div class="d">0–100</div></div>
+    <div class="card"><div class="t">亮度</div><div class="v">{{ r.quality.brightness }}</div><div class="d">0–1</div></div>
+    <div class="card"><div class="t">人脸占比</div><div class="v">{{ "%.1f"|format(r.quality.face_ratio*100) }}%</div><div class="d">画面面积比例</div></div>
+  </div>
+
+  <div class="footer"><span>FACIAL STUDY</span><span>第 1 页</span></div>
+</div>
+
+{# ---------------- 测量明细 ---------------- #}
+<div class="page">
+  <h2><span class="no">03</span>测量明细</h2>
+  {% for group, rows in r.groups.items() %}
+    <div class="group-title">{{ group }}</div>
+    <table>
+      <thead>
+        <tr><th style="width:14mm">编号</th><th>指标</th><th style="width:24mm">数值</th>
+            <th style="width:30mm">判定</th><th style="width:20mm">可信度</th></tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td class="num">{{ row.spec.no }}</td>
+          <td>{{ row.spec.name }}<br><span style="color:#8a8f98;font-size:10.5px">{{ row.spec.explain }}</span></td>
+          <td class="num">{{ row.text }}{{ row.spec.unit }}</td>
+          <td>{{ row.label }}</td>
+          <td><span class="badge c-{{ 'high' if row.conf_label=='高' else ('mid' if row.conf_label=='中' else 'low') }}">{{ row.conf_label }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endfor %}
+
+  <div class="footer"><span>测量基于单张照片的可见特征</span><span>第 2 页</span></div>
+</div>
+
+{# ---------------- 皮肤与发色 ---------------- #}
+<div class="page">
+  <h2><span class="no">04</span>皮肤与发色</h2>
+  {% if r.color.available %}
+  <div class="grid three">
+    <div class="card"><div class="t">肤色冷暖</div><div class="v">{{ r.color.tone }}</div><div class="d">LAB b* {{ r.color.skin.b }}</div></div>
+    <div class="card"><div class="t">肤色明度</div><div class="v">{{ r.color.lightness }}</div><div class="d">L* {{ r.color.skin.L }}</div></div>
+    <div class="card"><div class="t">肤色饱和度</div><div class="v">{{ r.color.saturation }}</div><div class="d">Chroma {{ r.color.skin.chroma }}</div></div>
+  </div>
+
+  <h2><span class="no">05</span>面部对比度</h2>
+  <div class="grid">
+    <div class="card"><div class="t">对比度</div><div class="v">{{ r.color.contrast }}</div>
+      <div class="d">肤色与眉眼唇明度差 {{ r.color.contrast_l }}</div></div>
+    <div class="card"><div class="t">发色倾向</div><div class="v">{{ r.color.hair_tone }}</div>
+      <div class="d">来自本次照片取样</div></div>
+  </div>
+
+  <div class="group-title">采样色块</div>
+  <div class="swatches">
+    {% for s in r.color.samples %}
+    <div class="swatch"><div class="chip" style="background:{{ s.hex }}"></div>
+      <div class="nm">{{ s.name }}<br>{{ s.hex }}</div></div>
+    {% endfor %}
+    {% if r.color.hair %}
+    <div class="swatch"><div class="chip" style="background:{{ r.color.hair.hex }}"></div>
+      <div class="nm">头发取色区<br>{{ r.color.hair.hex }}</div></div>
+    {% endif %}
+  </div>
+
+  <h2><span class="no">06</span>配色建议</h2>
+  <div class="kv"><div class="k">值得尝试</div><div>{{ r.palette.good|join('、') }}</div></div>
+  <div class="kv"><div class="k">搭配时多留意</div><div>{{ r.palette.avoid|join('、') }}</div></div>
+  <div class="kv"><div class="k">配色说明</div><div>色名为方向示意，请以实物试色为准</div></div>
+  {% else %}
+  <div class="warn">颜色采样不可用：{{ r.color.reason }}</div>
+  {% endif %}
+
+  <div class="notes">
+    <ul>
+      {% for n in r.notes %}<li>{{ n }}</li>{% endfor %}
+      <li>色块来自本次照片采样，未经过仪器校准，不能等同于真实肤色测量。</li>
+      <li>分类用于形象沟通，不表示任何医学判断。</li>
+    </ul>
+  </div>
+
+  <div class="footer"><span>本报告不构成医学诊断</span><span>第 3 页</span></div>
+</div>
+
+</body>
+</html>
