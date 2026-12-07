@@ -1,5 +1,5 @@
 
-name: Python CI
+name: Python CI/CD
 
 on:
   push:
@@ -75,3 +75,46 @@ jobs:
             DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Deploy to ECS
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.ECS_HOST }}
+          username: ${{ secrets.ECS_USER }}
+          key: ${{ secrets.ECS_SSH_KEY }}
+          fingerprint: ${{ secrets.ECS_FINGERPRINT }}
+          script: |
+            set -e
+
+            cd /opt/ai-style/face
+
+            echo "Pulling latest Python image..."
+            docker compose --profile full pull ai-styple-full
+
+            echo "Updating Python container..."
+            docker compose --profile full up -d --no-build ai-styple-full
+
+            echo "Waiting for container health..."
+            for i in $(seq 1 30); do
+              STATUS=$(docker inspect ai-styple-full \
+                --format='{{.State.Health.Status}}' 2>/dev/null || true)
+
+              if [ "$STATUS" = "healthy" ]; then
+                echo "Container is healthy."
+                break
+              fi
+
+              if [ "$i" -eq 30 ]; then
+                echo "Container health check timed out."
+                docker logs --tail 100 ai-styple-full
+                exit 1
+              fi
+
+              sleep 5
+            done
+
+            echo "Checking Python HTTP endpoint..."
+            curl -fsS http://127.0.0.1:8001/health
+
+            echo "Deployment completed successfully."

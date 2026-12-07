@@ -38,7 +38,7 @@ services:
         DEBIAN_MIRROR: ${BUILD_DEBIAN_MIRROR:-}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-}
         PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
-    image: ai-styple:full
+    image: ${FULL_IMAGE:-ai-styple:full}
     container_name: ai-styple-full
     ports:
       - "${FULL_PORT:-8001}:8000"
