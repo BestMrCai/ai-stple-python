@@ -93,7 +93,7 @@ jobs:
             docker compose --profile full pull ai-styple-full
 
             echo "Updating Python container..."
-            docker compose --profile full up -d --no-build ai-styple-full
+            docker compose --profile full up -d --no-build --force-recreate ai-styple-full
 
             echo "Waiting for container health..."
             for i in $(seq 1 30); do
