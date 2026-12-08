@@ -80,6 +80,7 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: appleboy/ssh-action@v1.2.0
         with:
+          fingerprint: ${{ secrets.ECS_FINGERPRINT }}
           host: ${{ secrets.ECS_HOST }}
           username: ${{ secrets.ECS_USER }}
           key: ${{ secrets.ECS_SSH_KEY }}
