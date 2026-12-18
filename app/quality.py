@@ -1,6 +1,10 @@
+
 """照片可用性评估：清晰度、亮度、人脸占比、姿态。
 
-这一层决定"能不能出报告"，是所有置信度的上游。
+质量分为硬性问题与软性问题：
+- 硬性问题：严重遮挡，阻止后续设计。
+- 软性问题：清晰度、亮度、人脸占比、姿态不理想，
+  只降低下游置信度，不单独阻止设计。
 """
 from __future__ import annotations
 
@@ -17,7 +21,8 @@ def _laplacian_var(gray: np.ndarray) -> float:
         return 0.0
     c = gray[1:-1, 1:-1]
     lap = (
-        gray[:-2, 1:-1] + gray[2:, 1:-1] + gray[1:-1, :-2] + gray[1:-1, 2:]
+        gray[:-2, 1:-1] + gray[2:, 1:-1]
+        + gray[1:-1, :-2] + gray[1:-1, 2:]
         - 4.0 * c
     )
     return float(lap.var())
@@ -28,24 +33,78 @@ def bbox_of(fp: FacePoints):
     ys = [p[1] for p in fp.pts.values()]
     return min(xs), min(ys), max(xs), max(ys)
 
+def _face_sharpness_gray(
+    gray: np.ndarray,
+    fp: FacePoints,
+) -> tuple[float, int, int]:
+    """截取人脸区域，返回清晰度原始值和 ROI 宽高。"""
+    required = (
+        "cheek_left",
+        "cheek_right",
+        "brow_center",
+        "chin_bottom",
+    )
+
+    if not all(fp.has(k) for k in required):
+        return _laplacian_var(gray), gray.shape[1], gray.shape[0]
+
+    h, w = gray.shape
+
+    face_left = fp.x("cheek_left") * w
+    face_right = fp.x("cheek_right") * w
+    brow_y = fp.y("brow_center") * h
+    chin_y = fp.y("chin_bottom") * h
+
+    face_width = face_right - face_left
+    face_height = chin_y - brow_y
+
+    if face_width <= 0 or face_height <= 0:
+        return _laplacian_var(gray), w, h
+
+    x_pad = face_width * 0.08
+    y_top_pad = face_height * 0.12
+    y_bottom_pad = face_height * 0.05
+
+    x0 = max(0, int(face_left - x_pad))
+    x1 = min(w, int(face_right + x_pad))
+    y0 = max(0, int(brow_y - y_top_pad))
+    y1 = min(h, int(chin_y + y_bottom_pad))
+
+    face_gray = gray[y0:y1, x0:x1]
+
+    roi_h, roi_w = face_gray.shape
+
+    if roi_h < 3 or roi_w < 3:
+        return _laplacian_var(gray), w, h
+
+    return _laplacian_var(face_gray), roi_w, roi_h
 
 def assess(img: Image.Image, fp: FacePoints, roll_deg: float, yaw: float) -> dict:
     w, h = img.size
     gray = np.asarray(img.convert("L"), dtype=np.float64)
 
-    sharp_raw = _laplacian_var(gray)
-    # 归一化到长边 1000px 基准，减少分辨率对指标的影响
+    # 保留整张照片的清晰度指标
+    sharp_full_raw = _laplacian_var(gray)
+
+    # 获取人脸区域清晰度、ROI 宽度和高度
+    sharp_raw, roi_w, roi_h = _face_sharpness_gray(gray, fp)
+
+    # 暂时保留原有评分方式，不调整阈值
     scale = (max(w, h) / 1000.0) ** 2
     sharp = sharp_raw / max(scale, 1e-6)
     sharp_score = int(max(0, min(100, round(sharp / 8.0))))
 
+    # 按人脸 ROI 尺寸归一化，仅用于观察和比较
+    roi_scale = (max(roi_w, roi_h) / 1000.0) ** 2
+    face_sharpness_normalized = sharp_raw / max(roi_scale, 1e-6)
+
     bright = float(gray.mean() / 255.0)
     contrast = float(gray.std() / 128.0)
 
-    # 锚点已归一化到 0~1，(x1-x0)*(y1-y0) 即人脸框占画面面积比
     x0, y0, x1, y1 = bbox_of(fp)
     face_ratio = float(max(0.0, x1 - x0) * max(0.0, y1 - y0))
 
+    # 软性问题：提示并降低置信度，不单独阻断设计。
     issues = []
     if sharp_score < 55:
         issues.append("清晰度可以再提升")
@@ -58,13 +117,16 @@ def assess(img: Image.Image, fp: FacePoints, roll_deg: float, yaw: float) -> dic
     if abs(yaw) > 0.08:
         issues.append("面部略有侧转")
 
-    usable = len(issues) == 0
-
     return {
-        "usable": usable,
-        "needs_retake": not usable,
+        # assess 阶段不做硬性拦截，遮挡检测结果由 analyze 汇总。
+        "usable": True,
+        "needs_retake": False,
         "sharpness": sharp_score,
         "sharpness_raw": round(sharp_raw, 2),
+        "sharpness_full_raw": round(sharp_full_raw, 2),
+        "face_roi_width": roi_w,
+        "face_roi_height": roi_h,
+        "face_sharpness_normalized": round(face_sharpness_normalized, 2),
         "brightness": round(bright, 3),
         "contrast": round(contrast, 3),
         "face_ratio": round(face_ratio, 4),
@@ -72,22 +134,17 @@ def assess(img: Image.Image, fp: FacePoints, roll_deg: float, yaw: float) -> dic
         "yaw": round(yaw, 4),
         "pose_ok": abs(roll_deg) <= 8 and abs(yaw) <= 0.08,
         "issues": issues,
-        "summary": "可用" if usable else "建议补拍一张",
+        "summary": "可用" if not issues else "照片可以使用，部分质量指标有提升空间",
     }
 
 
 # ---------------------------------------------------------------- 遮挡检测
-# MediaPipe 只要检出"像脸"的区域，就会按标准人脸布局补出眼睛、眉毛，
-# 并不判断该处是否真被遮挡。贴纸、口罩、手挡脸都会因此产出看似正常的
-# 五官数据。这里按区域看"像素是否像皮肤"来识别遮挡，而不是依赖模型。
 
-SKIN_MAX_CHROMA = 45        # LAB 色度上限：再高更像印刷色/彩妆/图案
-SKIN_DARK_LUMA = 70         # 暗于该值主要出现在眉毛、睫毛、头发、阴影
+SKIN_MAX_CHROMA = 45
+SKIN_DARK_LUMA = 70
 
-# 阈值来自实测：正常正脸 0.85~0.99，明显侧脸约 0.72~0.74，
-# 贴纸/口罩遮挡 0.23~0.26。取 0.55 既避开侧脸，也远离遮挡区间。
-OCCLUDE_SKIN_MIN_EYE = 0.55     # 眼周皮肤占比下限
-OCCLUDE_SKIN_MIN_BROW = 0.55    # 眉区皮肤占比下限
+OCCLUDE_SKIN_MIN_EYE = 0.55
+OCCLUDE_SKIN_MIN_BROW = 0.55
 OCCLUDE_SKIN_MIN_FOREHEAD = 0.50
 
 
@@ -95,9 +152,9 @@ def _lab_chroma(rgb: np.ndarray) -> np.ndarray:
     c = rgb.astype(np.float64) / 255.0
     c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     m = np.array([
-        [0.4124564, 0.3575761, 0.1804375],
-        [0.2126729, 0.7151522, 0.0721750],
-        [0.0193339, 0.1191920, 0.9503041],
+    [0.4124564, 0.3575761, 0.1804375],
+    [0.2126729, 0.7151522, 0.0721750],
+    [0.0193339, 0.1191920, 0.9503041],
     ])
     xyz = (c @ m.T) / np.array([0.95047, 1.0, 1.08883])
     d = 6 / 29
@@ -108,11 +165,7 @@ def _lab_chroma(rgb: np.ndarray) -> np.ndarray:
 
 
 def _skin_like_ratio(patch: np.ndarray) -> float:
-    """一块区域里"像皮肤"的像素占比。
-
-    皮肤判据刻意宽松（红通道不低、不过饱和、不太暗），目的是把
-    "贴纸/口罩/图案"排除掉，而不是精确分割肤色。
-    """
+    """估算区域内类似皮肤的像素占比。"""
     if patch.size == 0:
         return 0.0
     f = patch.astype(np.float32)
@@ -128,7 +181,7 @@ def _skin_like_ratio(patch: np.ndarray) -> float:
 
 
 def _region(img, fp: FacePoints, keys, pad_ratio: float) -> np.ndarray:
-    """按若干锚点的包围盒取一块区域（按脸宽留边）。"""
+    """按关键点包围盒提取区域。"""
     arr = np.asarray(img.convert("RGB"))
     h, w = arr.shape[:2]
     xs = [fp.x(k) * w for k in keys if fp.has(k)]
@@ -147,11 +200,7 @@ def _region(img, fp: FacePoints, keys, pad_ratio: float) -> np.ndarray:
 
 
 def detect_occlusion(img: Image.Image, fp: FacePoints) -> dict:
-    """检查眼周、眉区、额头是否被大面积遮挡。
-
-    返回各区域皮肤占比与是否遮挡。判定只用于"降级提示"，
-    不删除数据——避免在化妆、强光等场景下误杀正常照片。
-    """
+    """检查眼周、眉区、额头是否存在明显遮挡。"""
     eyes = _skin_like_ratio(_region(
         img, fp, ["eye_l_inner", "eye_l_outer", "eye_r_inner", "eye_r_outer"], 0.06))
     brows = _skin_like_ratio(_region(
@@ -180,7 +229,7 @@ def detect_occlusion(img: Image.Image, fp: FacePoints) -> dict:
 
 
 def quality_factor(quality: dict) -> float:
-    """把质量折成 0~1 系数，用于压低下游置信度。"""
+    """把软性质量问题折成 0~1 系数，用于压低下游置信度。"""
     f = 1.0
     s = quality.get("sharpness", 100)
     if s < 55:

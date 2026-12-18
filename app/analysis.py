@@ -325,14 +325,37 @@ def analyze(img: Image.Image, mode: str | None = None) -> dict:
     q = assess(img, fp, raw.get("head_roll", 0.0), raw.get("head_yaw", 0.0))
     qf = quality_factor(q)
 
-    # 遮挡检测：模型会按标准布局"猜"出被遮住的眼眉，必须靠像素自己判断。
+    # 遮挡检测：根据图像像素判断眼周、眉区和额头是否存在遮挡。
     occlusion = detect_occlusion(img, fp)
-    if occlusion["occluded"]:
-        q["issues"] = list(q.get("issues") or []) + occlusion["occluded_regions"]
+
+    # 遮挡问题单独记录，不与清晰度、光线等质量问题混淆。
+    occlusion_issues = list(occlusion.get("occluded_regions") or [])
+    if occlusion_issues:
+        q["issues"] = list(q.get("issues") or []) + occlusion_issues
+
+    # 只有眼部区域明显遮挡，才作为整张照片的硬性问题。
+    hard_occlusion = bool(occlusion.get("eye_area_occluded"))
+
+    if hard_occlusion:
         q["usable"] = False
         q["needs_retake"] = True
-        q["summary"] = "建议补拍一张"
+        q["summary"] = "眼部受到遮挡，建议重新拍摄"
         qf *= 0.45
+    else:
+        q["usable"] = True
+        q["needs_retake"] = False
+
+        if occlusion_issues:
+            q["summary"] = "照片可以使用，部分区域分析可能受到遮挡影响"
+        elif q.get("issues"):
+            q["summary"] = (
+                "照片可以使用，质量有提升空间："
+                + "、".join(q["issues"])
+            )
+        else:
+            q["summary"] = "照片质量良好，可以开始分析"
+
+    q["hard_occlusion"] = hard_occlusion
     q["occlusion"] = occlusion
 
     # 近似锚点：检测器只给了代理点（如用额顶点代替发际线、脸缘代替颧骨），
@@ -360,7 +383,7 @@ def analyze(img: Image.Image, mode: str | None = None) -> dict:
             c *= 0.85
         if approx:
             hits = [a for a in affects.get(r["spec"].id, ()) if a in approx]
-            for _ in hits:
+            if hits:
                 c *= approx_penalty(r["spec"].id, 0.6)
         r["conf"] = round(c, 3)
         r["conf_label"] = _conf_label(c)
@@ -401,19 +424,37 @@ def analyze(img: Image.Image, mode: str | None = None) -> dict:
 
     approx_note = None
     if approx:
+        approx_descriptions = {
+            "hairline": "发际线使用近似位置",
+            "cheek_left": "左侧颧宽使用脸缘近似",
+            "cheek_right": "右侧颧宽使用脸缘近似",
+        }
+
+        used_descriptions = [
+            approx_descriptions.get(anchor, f"{anchor} 使用近似位置")
+            for anchor in sorted(approx)
+        ]
+
         approx_note = (
-            "本次使用 MediaPipe FaceMesh，该模型不含发际线与颧骨点："
-            "发际线用额顶点近似、颧宽用脸缘近似，相关指标已按近似程度下调可信度。"
+            "本次分析使用了近似锚点："
+            + "、".join(used_descriptions)
+            + "。依赖这些锚点的相关指标已下调置信度。"
         )
+
     notes = [
         "本报告基于单张照片的可见特征，取点、比例与分类受姿态、表情、遮挡与光线影响。",
         "分类用于形象沟通，不是医学诊断，也不代表统一审美标准。",
     ]
+
     if approx_note:
         notes.append(approx_note)
-    if fp.source == "mock":
-        notes.insert(0, "当前为离线演示模式（mock）：锚点由规则生成，数值不代表真实人脸测量。")
 
+    if fp.source == "mock":
+        notes.insert(
+            0,
+            "当前为离线演示模式（mock）：锚点由规则生成，数值不代表真实人脸测量。",
+        )
+        
     return {
         "ok": True,
         "detector": fp.source,

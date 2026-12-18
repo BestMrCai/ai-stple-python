@@ -338,7 +338,7 @@ class Detector:
             if not (HAIRLINE_MIN_LIFT <= lift <= HAIRLINE_MAX_LIFT):
                 skin_scan = None
             elif found and y_hair is not None and abs(y_skin - y_hair) > HAIRLINE_AGREE * span * h:
-                # 两条判据差距过大：无法判断谁对，宁可退回外推，不给出错误数值。
+                # 两条判据差距过大：放弃肤色扫描结果，后续优先采用有效的亮度检测结果。
                 skin_scan = None
 
         if skin_scan is not None and skin_scan["reliable"]:
